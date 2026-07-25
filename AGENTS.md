@@ -13,6 +13,8 @@ file covers knowledge which agents need but can't easily infer from reading the 
 This is a learning project, so expect lots of brainstorming, experimentation,
 trial-and-error, and exploration of existing tools and practices. I'm also
 learning how to use Claude Code in this existing project, so keep that in mind.
+Claude Code-specific configuration (output style, skills, subagents under
+`.claude/`) is indexed in [CLAUDE.md](CLAUDE.md).
 
 ## Long-term goal
 
@@ -40,7 +42,7 @@ Eventually, a C toolchain necessary. However, it is helpful much sooner:
 
 ## Project status
 
-Last updated 2026-07-21. The project just finished migrating its boot
+Last updated 2026-07-24. The project just finished migrating its boot
 process from Multiboot2/GRUB to a custom UEFI loader. The loader
 (`loader/`) now successfully parses the kernel ELF, maps its segments, sets
 up paging, and jumps into `kernel_entry` in [src/kmain.rs](src/kmain.rs).
@@ -218,6 +220,10 @@ of running them all by hand every time. Locally, in order of preference:
    [shared/src/log.rs](shared/src/log.rs)).
 
 ### Booting headlessly and bounding the run
+
+Claude Code automates this procedure as the `qemu-boot` skill
+(`.claude/skills/qemu-boot/SKILL.md`); it mirrors the steps below, so keep the
+two in sync if either changes.
 
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no

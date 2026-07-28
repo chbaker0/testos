@@ -40,7 +40,7 @@ Eventually, a C toolchain necessary. However, it is helpful much sooner:
 
 ## Project status
 
-Last updated 2026-07-21. The project just finished migrating its boot
+Last updated 2026-07-28. The project just finished migrating its boot
 process from Multiboot2/GRUB to a custom UEFI loader. The loader
 (`loader/`) now successfully parses the kernel ELF, maps its segments, sets
 up paging, and jumps into `kernel_entry` in [src/kmain.rs](src/kmain.rs).
@@ -81,6 +81,14 @@ in init) are still present and visible in the CI log.
   suspect nightly drift before suspecting the code. Check for a newer
   version of the offending crate or a renamed target-spec value first;
   don't assume it's a regression in this repo.
+* All crates are on **Rust edition 2024**, and lints are centralized in the
+  root `Cargo.toml`'s `[workspace.lints]` (crates opt in with `[lints]
+  workspace = true`). `[workspace.lints.rust]` denies `unsafe_op_in_unsafe_fn`
+  and `never_type_fallback_flowing_into_unsafe`; `[workspace.lints.clippy]`
+  denies the four safety-doc lints (see "Project status"). Practical effect
+  when writing kernel code: every `unsafe` operation inside an `unsafe fn`
+  needs its own `unsafe` block, and every `unsafe` block needs a `// SAFETY:`
+  comment — these are hard errors, not warnings, and CI gates them.
 * A fresh toolchain needs **both** `rustup component add rust-src` **and**
   `rustup target add x86_64-unknown-uefi` — the loader targets that
   built-in triple directly. Missing the target add gives a
@@ -219,6 +227,10 @@ of running them all by hand every time. Locally, in order of preference:
 
 ### Booting headlessly and bounding the run
 
+This procedure is also packaged as the `qemu-boot` skill
+(`.claude/skills/qemu-boot/`) — see "Claude Code tooling" below; the prose
+here remains the human-readable source of truth.
+
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no
 `timeout`/`gtimeout` on macOS**. A `perl -e 'alarm N; exec ...'` wrapper
@@ -259,6 +271,26 @@ triple fault (QEMU silently resets without `-no-reboot`). Add
 `-no-reboot -no-shutdown -d int,cpu_reset -D <qemu-debug-log>` to get
 QEMU's own exception/reset trace instead of re-guessing from debugcon
 silence alone.
+
+## Claude Code tooling in this repo
+
+This project is also a testbed for using Claude Code, so some agent tooling
+is checked in under `.claude/` (tracked files only; `CLAUDE.local.md` is
+gitignored). What exists today:
+
+* **Output style** — `.claude/output-styles/terse.md`, enabled project-wide
+  via `.claude/settings.json` (`"outputStyle": "Terse"`). Assumes competence
+  and optimizes replies for information delta.
+* **Subagent** — `.claude/agents/source-grounded-explorer.md`, for
+  open-ended architectural/strategic questions about the kernel. It reads
+  the actual source before answering and returns a labeled option menu with
+  a recommendation; it does analysis only, never edits.
+* **Skill** — `.claude/skills/qemu-boot/`, which scripts the headless QEMU
+  boot-verify procedure (see "Booting headlessly" above) with an external
+  `pkill` watchdog and triple-fault/hang/panic disambiguation.
+
+When adding or changing agent behavior, prefer capturing it as one of these
+`.claude/` assets over burying it in prose, and keep this list current.
 
 ## Contribution conventions
 

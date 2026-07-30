@@ -160,6 +160,22 @@ Cargo aliases (see `.cargo/config.toml` for the full definitions):
   it's a mistake, and don't assume it's deliberate either without checking
   with the user if it becomes relevant.
 
+## Agent tooling
+
+Claude-specific config lives under `.claude/` (tracked):
+
+* **`.claude/skills/qemu-boot/`** — a skill that automates the headless QEMU
+  boot-and-verify procedure below (rebuild, bounded background run, poll
+  debugcon for a success line or a panic / hang / triple-fault signature).
+  Prefer invoking it over hand-running the watchdog steps in "Booting
+  headlessly"; that section is the underlying procedure the skill encodes.
+* **`.claude/agents/source-grounded-explorer.md`** — a read-only subagent for
+  open-ended architectural/design questions about this kernel. It reads the
+  source before answering and returns a labeled option menu with a
+  recommendation. Not for concrete, already-decided fixes — do those directly.
+* **`.claude/output-styles/terse.md`** — the repo-wide `Terse` output style,
+  enabled via `.claude/settings.json`.
+
 ## Verifying changes
 
 Beyond `cargo stest` (host unit tests in `shared`, the one crate that
@@ -218,6 +234,10 @@ of running them all by hand every time. Locally, in order of preference:
    [shared/src/log.rs](shared/src/log.rs)).
 
 ### Booting headlessly and bounding the run
+
+The `qemu-boot` skill (see "Agent tooling") automates this end to end; the
+procedure below is what it encodes and the manual fallback when running it by
+hand.
 
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no

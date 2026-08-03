@@ -40,7 +40,7 @@ Eventually, a C toolchain necessary. However, it is helpful much sooner:
 
 ## Project status
 
-Last updated 2026-07-21. The project just finished migrating its boot
+Last updated 2026-07-24. The project just finished migrating its boot
 process from Multiboot2/GRUB to a custom UEFI loader. The loader
 (`loader/`) now successfully parses the kernel ELF, maps its segments, sets
 up paging, and jumps into `kernel_entry` in [src/kmain.rs](src/kmain.rs).
@@ -68,6 +68,30 @@ it does **not** pass `-D warnings`, so a green run means "no denied-lint
 violations," not "zero clippy warnings" — some pre-existing style lints
 (needless_borrow in mkimage, slow_vector_initialization in loader, empty_loop
 in init) are still present and visible in the CI log.
+
+Since the UEFI migration, the whole workspace also moved to **Rust edition
+2024**, and the unsafe/safety lints above were centralized in the root
+`[workspace.lints]` (`rust` + `clippy` tables); every crate opts in with
+`lints.workspace = true`. Two consequences worth knowing cold: a new crate
+must add that line or it silently escapes the deny-gate, and those safety
+lints `deny` locally too (`cargo kclippy` etc.), not just in CI. The vendored
+OVMF firmware (`third_party/ovmf`, see "Build & run") also landed here, making
+the image build hermetic/offline.
+
+## Agent tooling
+
+`.claude/` carries the Claude-facing setup, which AGENTS.md otherwise can't
+convey by itself:
+* **Terse output style** is enabled workspace-wide via `.claude/settings.json`
+  (`.claude/output-styles/terse.md`) — replies assume competence and lead
+  with the result.
+* **`source-grounded-explorer`** subagent
+  (`.claude/agents/source-grounded-explorer.md`): for open-ended
+  architectural questions, it reads the actual source before answering and
+  returns an option menu. Not for concrete, already-decided fixes.
+* **`qemu-boot`** skill (`.claude/skills/qemu-boot/SKILL.md`) packages the
+  headless-boot procedure documented under "Booting headlessly" below —
+  prefer invoking it over reproducing the steps by hand.
 
 ## Environment setup
 
@@ -219,7 +243,9 @@ of running them all by hand every time. Locally, in order of preference:
 
 ### Booting headlessly and bounding the run
 
-Rebuild first (`./make-image.sh`), then run headless and capture output.
+The `qemu-boot` skill (see "Agent tooling") automates this procedure; the
+steps below are the reference it follows. Rebuild first (`./make-image.sh`),
+then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no
 `timeout`/`gtimeout` on macOS**. A `perl -e 'alarm N; exec ...'` wrapper
 does **not** work either — QEMU installs its own `SIGALRM` handler and

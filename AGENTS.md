@@ -57,9 +57,16 @@ and manual QEMU boots) landed in `.github/workflows/ci.yml` (PR #25):
 three jobs — `cheap` (host unit tests + per-crate compile checks),
 `expensive` (Miri), and `smoke` (full image build + a headless QEMU boot,
 gated on a new `src/qemu.rs` isa-debug-exit pass/fail signal, see
-"Verifying changes" below). GDB-over-QEMU-stub debugging is still real but
-slow for interactive local work, so CI — not local runs — is what now
-exercises everything, including a full boot, on every push/PR. Clippy **is**
+"Verifying changes" below). `cheap` and `smoke` run on every push/PR;
+`expensive` is the exception — its Miri run is **skipped** on a push/PR that
+touches none of the Miri-relevant inputs (`shared/**`, `Cargo.lock`,
+`Cargo.toml`, `.cargo/config.toml`, `rust-toolchain`, `ci.yml`), and a daily
+`schedule:` cron (06:00 UTC) forces the full Miri suite unconditionally so
+dateless-nightly drift is caught within ~24h even across a run of
+Miri-untouching PRs. GDB-over-QEMU-stub debugging is still real but slow for
+interactive local work, so CI — not local runs — is what now exercises the
+kernel/loader/init build-and-boot path, including a full boot, on every
+push/PR. Clippy **is**
 now gated: the `cheap` job runs `kclippy`/`sclippy`/`lclippy`/`iclippy`/
 `tclippy`, covering every workspace package. What it enforces is the safety
 lints denied in `[workspace.lints.clippy]` (`undocumented_unsafe_blocks`,
@@ -199,7 +206,13 @@ of running them all by hand every time. Locally, in order of preference:
    **Not part of the standard local PR loop.** CI runs Miri as its own
    `expensive` job (see `.github/workflows/ci.yml`), so don't run
    `cargo smiri` locally as a matter of course before shipping a PR — rely
-   on that CI job instead. Do run it locally when the specific change
+   on that CI job instead. Note the job is **conditional**: it runs only
+   when the PR touches a Miri input (`shared/**`, `Cargo.lock`/`Cargo.toml`,
+   `.cargo/config.toml`, `rust-toolchain`, `ci.yml`) and is otherwise
+   skipped — which is safe, since Miri only exercises `shared` and can't
+   change outcome without one of those inputs moving — while a daily cron
+   runs the full suite to catch nightly drift the path filter can't see.
+   Do run it locally when the specific change
    actually hinges on it (e.g. you're touching the unsafe page-table
    pointer walks in [shared/src/memory/paging.rs](shared/src/memory/paging.rs)
    and want fast local iteration), but a slow/pending local Miri run should

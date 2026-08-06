@@ -57,9 +57,14 @@ and manual QEMU boots) landed in `.github/workflows/ci.yml` (PR #25):
 three jobs — `cheap` (host unit tests + per-crate compile checks),
 `expensive` (Miri), and `smoke` (full image build + a headless QEMU boot,
 gated on a new `src/qemu.rs` isa-debug-exit pass/fail signal, see
-"Verifying changes" below). GDB-over-QEMU-stub debugging is still real but
-slow for interactive local work, so CI — not local runs — is what now
-exercises everything, including a full boot, on every push/PR. Clippy **is**
+"Verifying changes" below). `cheap` and `smoke` run on every push/PR; the
+`expensive` Miri job is **conditional** — it only runs when the diff
+touches a Miri input (`shared/**`, `Cargo.lock`, `Cargo.toml`,
+`.cargo/config.toml`, `rust-toolchain`, or the workflow file), and
+otherwise once a day via a scheduled run (to catch nightly drift the path
+filter can't see). GDB-over-QEMU-stub debugging is still real but slow for
+interactive local work, so CI — not local runs — is what now exercises the
+build and a full boot on every push/PR. Clippy **is**
 now gated: the `cheap` job runs `kclippy`/`sclippy`/`lclippy`/`iclippy`/
 `tclippy`, covering every workspace package. What it enforces is the safety
 lints denied in `[workspace.lints.clippy]` (`undocumented_unsafe_blocks`,
@@ -160,6 +165,23 @@ Cargo aliases (see `.cargo/config.toml` for the full definitions):
   it's a mistake, and don't assume it's deliberate either without checking
   with the user if it becomes relevant.
 
+## Agent tooling (`.claude/`)
+
+The repo carries a few checked-in Claude Code helpers; prefer them over
+re-deriving their behavior by hand:
+
+* **`.claude/skills/qemu-boot/`** — a skill that encapsulates the headless
+  QEMU boot-verification procedure below (rebuild → background QEMU with a
+  `pkill` watchdog → poll debugcon for the success line or a
+  panic/triple-fault signature). Invoke it instead of hand-rolling the boot
+  loop when a change needs boot verification.
+* **`.claude/agents/source-grounded-explorer.md`** — a read-only subagent
+  for open-ended architectural questions about this kernel; it reads the
+  actual source before reasoning. Use it for design questions, not for
+  concrete already-decided fixes.
+* **`.claude/output-styles/terse.md`** + `.claude/settings.json` — a
+  project-wide "Terse" output style is enabled by default.
+
 ## Verifying changes
 
 Beyond `cargo stest` (host unit tests in `shared`, the one crate that
@@ -197,13 +219,17 @@ of running them all by hand every time. Locally, in order of preference:
    walks and flags out-of-bounds/use-after-free/uninit/provenance errors.
 
    **Not part of the standard local PR loop.** CI runs Miri as its own
-   `expensive` job (see `.github/workflows/ci.yml`), so don't run
-   `cargo smiri` locally as a matter of course before shipping a PR — rely
-   on that CI job instead. Do run it locally when the specific change
-   actually hinges on it (e.g. you're touching the unsafe page-table
-   pointer walks in [shared/src/memory/paging.rs](shared/src/memory/paging.rs)
-   and want fast local iteration), but a slow/pending local Miri run should
-   never block otherwise-ready work from being committed or opened as a PR.
+   `expensive` job (see `.github/workflows/ci.yml`), but that job is
+   **conditional**: it only runs when the diff touches a Miri input
+   (`shared/**`, `Cargo.lock`, `Cargo.toml`, `.cargo/config.toml`,
+   `rust-toolchain`, or the workflow file), plus once a day on a schedule.
+   So a PR that changes those inputs gets a Miri run on CI — don't
+   duplicate it locally; but a PR that *doesn't* touch them will **not**
+   trigger CI Miri, so run `cargo smiri` locally if that change actually
+   hinges on it (e.g. you're touching the unsafe page-table pointer walks
+   in [shared/src/memory/paging.rs](shared/src/memory/paging.rs)). Either
+   way, a slow/pending local Miri run should never block otherwise-ready
+   work from being committed or opened as a PR.
 
    Two gotchas, both already handled in `.cargo/config.toml`'s
    `MIRIFLAGS`:
@@ -218,6 +244,10 @@ of running them all by hand every time. Locally, in order of preference:
    [shared/src/log.rs](shared/src/log.rs)).
 
 ### Booting headlessly and bounding the run
+
+The `qemu-boot` skill (`.claude/skills/qemu-boot/`) automates this whole
+procedure; prefer invoking it over reproducing the steps by hand. The
+manual recipe below is the source of truth it's built on.
 
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no

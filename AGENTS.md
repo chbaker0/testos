@@ -159,6 +159,32 @@ Cargo aliases (see `.cargo/config.toml` for the full definitions):
   like normal userspace code) but hasn't been confirmed — don't assume
   it's a mistake, and don't assume it's deliberate either without checking
   with the user if it becomes relevant.
+* **.claude**: committed Claude Code agent tooling — see "Agent tooling"
+  below. Tracked (unlike the gitignored `CLAUDE.local.md`), so it's shared
+  across sessions and machines, not per-checkout scratch.
+
+## Agent tooling
+
+Committed under `.claude/` (checked in, so treat these as part of the
+project, not throwaway session state). Keep this list in sync when you add,
+remove, or rename an asset:
+
+* **`.claude/skills/qemu-boot/`**: a skill that packages the headless-boot
+  verification procedure — rebuild, background-launch QEMU under a `pkill`
+  watchdog, poll debugcon, and distinguish a real hang from a silent
+  triple-fault reset from a normal panic. It is the executable form of the
+  "Booting headlessly and bounding the run" section below; that section
+  stays the prose source of truth (the skill defers to it for current boot
+  timing/signatures), so keep the two consistent when either changes.
+* **`.claude/agents/source-grounded-explorer.md`**: a read-only subagent
+  for open-ended *architectural/strategic* questions about the kernel
+  (e.g. "how should the scheduler be re-wired for the UEFI handoff"). It
+  reads the source before reasoning and returns a labeled option menu with
+  a recommendation. Not for concrete, already-decided implementation tasks
+  — just do those directly.
+* **`.claude/output-styles/terse.md`** + **`.claude/settings.json`**: a
+  Terse output style, enabled project-wide (`settings.json` sets
+  `"outputStyle": "Terse"`). Agent replies in this repo default to it.
 
 ## Verifying changes
 
@@ -199,8 +225,13 @@ of running them all by hand every time. Locally, in order of preference:
    **Not part of the standard local PR loop.** CI runs Miri as its own
    `expensive` job (see `.github/workflows/ci.yml`), so don't run
    `cargo smiri` locally as a matter of course before shipping a PR — rely
-   on that CI job instead. Do run it locally when the specific change
-   actually hinges on it (e.g. you're touching the unsafe page-table
+   on that CI job instead. That job path-filters its inputs (`shared/**`,
+   `Cargo.lock`/`Cargo.toml`, `.cargo/config.toml`, `rust-toolchain`, the
+   workflow file): an unrelated PR gets a green no-op instead of the full
+   ~15min run, and a daily `schedule:` cron forces a full Miri run
+   regardless of paths to catch nightly drift the path filter can't see.
+   Do run it locally when the specific change actually hinges on it (e.g.
+   you're touching the unsafe page-table
    pointer walks in [shared/src/memory/paging.rs](shared/src/memory/paging.rs)
    and want fast local iteration), but a slow/pending local Miri run should
    never block otherwise-ready work from being committed or opened as a PR.
@@ -218,6 +249,11 @@ of running them all by hand every time. Locally, in order of preference:
    [shared/src/log.rs](shared/src/log.rs)).
 
 ### Booting headlessly and bounding the run
+
+The `qemu-boot` skill (see "Agent tooling" above) automates this whole
+procedure; prefer it for a routine boot check. The prose below is the
+source of truth it defers to, and is worth reading when a boot diverges
+from the expected sequence.
 
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no

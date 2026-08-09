@@ -219,6 +219,11 @@ of running them all by hand every time. Locally, in order of preference:
 
 ### Booting headlessly and bounding the run
 
+Claude Code sessions have a `qemu-boot` skill (`.claude/skills/qemu-boot/`)
+that automates the procedure below — rebuild, headless boot, bounded-run
+watchdog, and hang-vs-triple-fault-vs-panic classification. Prefer it over
+hand-running the steps; the manual recipe here is the reference it implements.
+
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no
 `timeout`/`gtimeout` on macOS**. A `perl -e 'alarm N; exec ...'` wrapper

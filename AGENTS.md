@@ -40,10 +40,17 @@ Eventually, a C toolchain necessary. However, it is helpful much sooner:
 
 ## Project status
 
-Last updated 2026-07-21. The project just finished migrating its boot
+Last updated 2026-08-11. The project finished migrating its boot
 process from Multiboot2/GRUB to a custom UEFI loader. The loader
 (`loader/`) now successfully parses the kernel ELF, maps its segments, sets
 up paging, and jumps into `kernel_entry` in [src/kmain.rs](src/kmain.rs).
+
+Since that migration the workspace also moved to **Rust edition 2024** (all
+crates; `Cargo.toml` carries `edition = "2024"`), and the unsafe/safety
+lints were centralized into `[workspace.lints]` and promoted from `warn` to
+`deny` — every member inherits them via `[lints] workspace = true`, so an
+undocumented `unsafe` block or a misplaced `# Safety` doc now fails the
+build rather than merely warning.
 
 **`kernel_entry` has been re-wired for the new UEFI handoff.** It sets up
 the GDT and IDT, initializes the frame allocator, and hands off into
@@ -57,7 +64,14 @@ and manual QEMU boots) landed in `.github/workflows/ci.yml` (PR #25):
 three jobs — `cheap` (host unit tests + per-crate compile checks),
 `expensive` (Miri), and `smoke` (full image build + a headless QEMU boot,
 gated on a new `src/qemu.rs` isa-debug-exit pass/fail signal, see
-"Verifying changes" below). GDB-over-QEMU-stub debugging is still real but
+"Verifying changes" below). The `expensive` job is **path-gated**: it always
+runs and reports (so it can't leave a required check pending on a docs-only
+PR), but the actual `cargo smiri` work only fires when a Miri input changed
+(`shared/**`, `Cargo.lock`, `Cargo.toml`, `.cargo/config.toml`,
+`rust-toolchain`, or the workflow) — everything else gets a ~5s green no-op.
+A daily `schedule:` run (cron `0 6 * * *`) forces the full Miri suite
+regardless of paths, so nightly drift is caught within ~24h even without a
+Miri-touching PR. GDB-over-QEMU-stub debugging is still real but
 slow for interactive local work, so CI — not local runs — is what now
 exercises everything, including a full boot, on every push/PR. Clippy **is**
 now gated: the `cheap` job runs `kclippy`/`sclippy`/`lclippy`/`iclippy`/
@@ -148,7 +162,9 @@ Cargo aliases (see `.cargo/config.toml` for the full definitions):
 * **mkimage**: builds a GRUB/xorriso ISO. Leftover from the pre-UEFI boot
   flow — **not** invoked by `make-image.sh` anymore; don't assume it's part
   of the live build path.
-* **buildutil**: helpers shared between build scripts and mkimage.
+* **buildutil**: helper library. Despite the name, the live build path
+  (`make-image.sh`) doesn't use it — the only crate that depends on it is
+  `mkimage`, so like `mkimage` it's effectively a pre-UEFI leftover.
 * **fetch-prebuilts**: manual updater that downloads prebuilt OVMF firmware and
   refreshes the vendored copy in `third_party/ovmf` (not part of the normal
   build; needs network).
@@ -159,6 +175,24 @@ Cargo aliases (see `.cargo/config.toml` for the full definitions):
   like normal userspace code) but hasn't been confirmed — don't assume
   it's a mistake, and don't assume it's deliberate either without checking
   with the user if it becomes relevant.
+
+## Claude Code tooling (`.claude/`)
+
+Some agent tooling is checked into the repo (so it's shared, not
+machine-local):
+
+* **`.claude/skills/qemu-boot/`** — a skill that packages the headless-boot
+  verification procedure below (rebuild, background QEMU + `pkill` watchdog,
+  live log polling, triple-fault vs. panic vs. hang triage). Invoke it
+  instead of re-deriving the watchdog by hand; the "Booting headlessly"
+  prose stays the source of truth it defers to.
+* **`.claude/agents/source-grounded-explorer.md`** — a subagent for
+  open-ended architecture/design questions about this kernel that reads the
+  actual source before reasoning.
+* **`.claude/output-styles/terse.md`** + **`.claude/settings.json`** — a
+  Terse output style, enabled project-wide via `settings.json`
+  (`"outputStyle": "Terse"`). `settings.local.json` is gitignored (per-
+  machine, not tracked).
 
 ## Verifying changes
 
@@ -199,7 +233,10 @@ of running them all by hand every time. Locally, in order of preference:
    **Not part of the standard local PR loop.** CI runs Miri as its own
    `expensive` job (see `.github/workflows/ci.yml`), so don't run
    `cargo smiri` locally as a matter of course before shipping a PR — rely
-   on that CI job instead. Do run it locally when the specific change
+   on that CI job instead. That job is path-gated (see "Project status"),
+   but the gate only skips work Miri can't be affected by — Miri exercises
+   only `shared`, whose inputs the filter watches — plus a daily scheduled
+   run, so leaning on CI still covers every change Miri could catch. Do run it locally when the specific change
    actually hinges on it (e.g. you're touching the unsafe page-table
    pointer walks in [shared/src/memory/paging.rs](shared/src/memory/paging.rs)
    and want fast local iteration), but a slow/pending local Miri run should
@@ -218,6 +255,10 @@ of running them all by hand every time. Locally, in order of preference:
    [shared/src/log.rs](shared/src/log.rs)).
 
 ### Booting headlessly and bounding the run
+
+The `qemu-boot` skill (see "Claude Code tooling" above) automates this whole
+procedure; prefer invoking it over hand-rolling the steps below. This
+section is the source of truth it defers to.
 
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no

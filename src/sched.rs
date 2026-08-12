@@ -376,8 +376,12 @@ unsafe fn create_task_typed<T>(task_fn: extern "C" fn(T) -> !, context: T) -> Ta
 /// contained on the stack).
 fn create_task(task_fn: extern "C" fn(usize) -> !, context: usize) -> TaskPtr {
     let task = Task {
-        // Allocate 2^1 = 2 frames for the stack.
-        stack_frames: mm::allocate_owned_frames(1).unwrap(),
+        // Allocate exactly the frames `STACK_LEN` describes. These must agree:
+        // `stack_top` below is `stack_bottom + STACK_LEN`, so allocating fewer
+        // frames than that puts the initial pushes (including the `Task`
+        // itself) past the end of this allocation, into memory owned by
+        // something else.
+        stack_frames: mm::allocate_owned_frames(STACK_FRAMES_ORDER).unwrap(),
         rsp: None,
         prev_in_list: None,
         next_in_list: None,
@@ -509,7 +513,20 @@ static IDLE_TASK: spin::Mutex<Option<TaskPtr>> = spin::Mutex::new(None);
 
 static SCHEDULER: spin::Mutex<Option<Scheduler>> = spin::Mutex::new(None);
 
-pub const STACK_FRAMES_ORDER: usize = 2;
-pub const STACK_FRAMES: usize = 2 << STACK_FRAMES_ORDER;
+/// Order passed to the frame allocator for a kernel stack: it hands back
+/// `2^order` frames, so this is the single source of truth for the stack size.
+pub const STACK_FRAMES_ORDER: usize = 3;
+/// `2^STACK_FRAMES_ORDER`, i.e. exactly what `allocate_owned_frames`
+/// (`FrameAllocator::allocate_range`) returns for that order. This was
+/// previously `2 << STACK_FRAMES_ORDER`, which is `2^(order + 1)` — double the
+/// frames actually allocated.
+pub const STACK_FRAMES: usize = 1 << STACK_FRAMES_ORDER;
 
 pub const STACK_LEN: usize = STACK_FRAMES * (mm::PAGE_SIZE.as_raw() as usize);
+
+// `create_task` places the initial stack contents at `stack_bottom +
+// STACK_LEN`, so the frames it allocates must cover exactly that much memory.
+static_assertions::const_assert_eq!(
+    STACK_LEN,
+    (1usize << STACK_FRAMES_ORDER) * (mm::PAGE_SIZE.as_raw() as usize)
+);

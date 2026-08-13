@@ -40,7 +40,7 @@ Eventually, a C toolchain necessary. However, it is helpful much sooner:
 
 ## Project status
 
-Last updated 2026-07-21. The project just finished migrating its boot
+Last updated 2026-08-13. The project just finished migrating its boot
 process from Multiboot2/GRUB to a custom UEFI loader. The loader
 (`loader/`) now successfully parses the kernel ELF, maps its segments, sets
 up paging, and jumps into `kernel_entry` in [src/kmain.rs](src/kmain.rs).
@@ -218,6 +218,12 @@ of running them all by hand every time. Locally, in order of preference:
    [shared/src/log.rs](shared/src/log.rs)).
 
 ### Booting headlessly and bounding the run
+
+For Claude Code, the `qemu-boot` skill
+(`.claude/skills/qemu-boot/SKILL.md`) automates this whole procedure —
+prefer invoking it over reproducing the steps by hand. The manual recipe
+below is the source of truth the skill follows (and is what to use from any
+other tool).
 
 Rebuild first (`./make-image.sh`), then run headless and capture output.
 QEMU never exits on its own after the kernel halts, and there's **no
